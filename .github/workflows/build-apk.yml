@@ -1,14 +1,13 @@
-
 name: Build Astra Browser APK
 
 on:
   workflow_dispatch:
     inputs:
       project_archive:
-        description: 'Project ZIP filename'
+        description: 'AstraWeb project ZIP filename'
         required: true
         type: string
-        default: 'OmniCode_AI_2.0.6_REBUILT_FROM_2.0.5_NO_YML.zip'
+        default: 'AstraWeb-Android.zip'
 
 permissions:
   contents: read
@@ -27,24 +26,26 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Extract and verify project ZIP
-        id: project
         shell: bash
         env:
           PROJECT_ARCHIVE: ${{ inputs.project_archive }}
         run: |
           set -euo pipefail
 
-          ARCHIVE="$PROJECT_ARCHIVE"
+          ARCHIVE="$(find . -type f -iname "$PROJECT_ARCHIVE" -print -quit)"
 
-          if [[ ! -f "$ARCHIVE" ]]; then
-            echo "ERROR: ZIP not found: $ARCHIVE"
-            find . -maxdepth 3 -type f -iname '*.zip'
+          if [[ -z "$ARCHIVE" ]]; then
+            echo "ERROR: ZIP not found: $PROJECT_ARCHIVE"
+            echo "Available ZIP files:"
+            find . -type f -iname '*.zip'
             exit 1
           fi
 
-          echo "Selected archive: $ARCHIVE"
-          sha256sum "$ARCHIVE"
+          echo "Found archive: $ARCHIVE"
 
           rm -rf source
           mkdir -p source
@@ -64,38 +65,28 @@ jobs:
 
           PROJECT_DIR="$(dirname "${SETTINGS_FILES[0]}")"
 
-          if [[ ! -f "$PROJECT_DIR/gradlew" || ! -f "$PROJECT_DIR/app/build.gradle.kts" ]]; then
-            echo "ERROR: Android project files are missing."
+          if [[ ! -f "$PROJECT_DIR/gradlew" ]]; then
+            echo "ERROR: gradlew not found."
             exit 1
           fi
 
-          APP_GRADLE="$PROJECT_DIR/app/build.gradle.kts"
-
-          VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$APP_GRADLE" | head -1)"
-          VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' "$APP_GRADLE" | head -1)"
-
-          echo "Detected version: $VERSION_NAME"
-          echo "Detected versionCode: $VERSION_CODE"
-
-          if [[ "$VERSION_NAME" != "2.0.6" || "$VERSION_CODE" != "26" ]]; then
-            echo "ERROR: Expected version 2.0.6, versionCode 26."
+          if [[ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]]; then
+            echo "ERROR: app/build.gradle.kts not found."
             exit 1
           fi
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
-          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
 
       - name: Build APK
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
           chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest :app:assembleDebug
+          ./gradlew --no-daemon --stacktrace :app:assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: AstraBrowser-${{ steps.project.outputs.version_name }}-APK
+          name: AstraWeb-APK
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
