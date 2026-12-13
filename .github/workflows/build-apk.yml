@@ -26,20 +26,17 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
       - name: Locate Android SDK
-        shell: bash
         run: |
-          set -euo pipefail
-          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_ENV"
 
-          if [[ ! -d "$SDK" ]]; then
-            echo "Android SDK not found: $SDK"
-            exit 1
-          fi
-
-      - name: Find and extract ZIP
+      - name: Extract project
         shell: bash
         env:
           ARCHIVE_NAME: ${{ inputs.project_archive }}
@@ -49,13 +46,10 @@ jobs:
           ARCHIVE="$(find . -type f -iname "$ARCHIVE_NAME" -print -quit)"
 
           if [[ -z "$ARCHIVE" ]]; then
-            echo "ERROR: ZIP not found: $ARCHIVE_NAME"
-            echo "ZIP files in repository:"
+            echo "ZIP NOT FOUND!"
             find . -type f -iname '*.zip'
             exit 1
           fi
-
-          echo "Found: $ARCHIVE"
 
           mkdir -p source
           unzip -q "$ARCHIVE" -d source
@@ -66,32 +60,22 @@ jobs:
           )
 
           if [[ ${#SETTINGS[@]} -ne 1 ]]; then
-            echo "ERROR: Expected one Gradle settings file."
-            printf '%s\n' "${SETTINGS[@]}"
+            echo "Expected exactly one settings.gradle"
             exit 1
           fi
 
           PROJECT_DIR="$(dirname "${SETTINGS[0]}")"
 
-          [[ -f "$PROJECT_DIR/gradlew" ]] || {
-            echo "ERROR: gradlew missing"
-            exit 1
-          }
-
-          [[ -f "$PROJECT_DIR/app/build.gradle.kts" ]] || {
-            echo "ERROR: app/build.gradle.kts missing"
-            exit 1
-          }
+          test -f "$PROJECT_DIR/build.gradle"
+          test -f "$PROJECT_DIR/app/build.gradle"
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-      - name: Build APK
-        shell: bash
+      - name: Build AstraWeb
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-          chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace :app:assembleDebug
+          gradle --no-daemon --stacktrace assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
